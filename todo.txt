@@ -9,9 +9,10 @@ Everything below was measured on 2026-08-26 on one linux box (gcc 15.2.0,
 C++20, RelWithDebInfo) against qxDOS at 7352fc5.  Where something could not be
 measured here the entry says so.
 
-- The local build still records no qxDOS commit, though CI now does.
-.github/workflows/ci.yml pins QXDOS_REF and checks that commit out, so a CI run
-says exactly which emu88 it compiled - but a developer's `make` still reads
+- The local build still records no qxDOS commit.
+.github/workflows/ci.yml checks out the default branch of qxDOS (no pin, since
+2026-11-15) and prints the commit, so a CI run says exactly which emu88 it
+compiled - but a developer's `make` still reads
 whatever is in the sibling checkout at that moment.  EMU88_DIR is a plain
 `CACHE PATH` with no version check and there is no submodule; the only qxDOS
 SHA in the tree is docs/emu88-cpu-backend.md
