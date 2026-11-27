@@ -113,6 +113,7 @@ See `examples/example.cfg` for a documented sample. Minimal:
 
 - [docs/architecture.md](docs/architecture.md): status, architecture, the implemented INT 21h / INT 31h / INT 67h services, the LE loader, and file mapping and text mode.
 - [docs/c-toolchain-guide.md](docs/c-toolchain-guide.md): lessons from running real DOS C toolchains under dosiz.
+- [docs/le-pmodew.md](docs/le-pmodew.md): PMODE/W-stubbed LE programs on the native LE loader, and `DOSIZ_STDERR_FILE`.
 - [docs/watcom-setup.md](docs/watcom-setup.md): building Open Watcom DOS/4G programs under dosiz.
 - [docs/djgpp-libc-cpp-crash.md](docs/djgpp-libc-cpp-crash.md): why the DJGPP `cpp.exe` crashes under dosiz.
 - [docs/emu88-cpu-backend.md](docs/emu88-cpu-backend.md): the emu88 CPU backend.

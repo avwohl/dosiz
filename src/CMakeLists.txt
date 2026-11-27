@@ -95,3 +95,8 @@ if(SDL2_FOUND)
 else()
   message(STATUS "dosiz: SDL2 not found -- --window will be unavailable")
 endif()
+
+# Tests that need no external tools: `make test` / `ctest` in the build dir.
+enable_testing()
+add_test(NAME le_pmw
+         COMMAND sh ${CMAKE_SOURCE_DIR}/../tests/le_pmw.sh $<TARGET_FILE:dosiz>)

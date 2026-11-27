@@ -889,6 +889,26 @@ bool s_int_gate_bits32 = false;
 // real-mode / simulate-real-mode route -- direct 32-bit PM INT 21h
 // (open/create/unlink/stat/exec/...) silently read DS:0 and every
 // file operation failed on such clients (e.g. fopen returned NULL).
+// Host fd that guest handle 2 (stderr) writes to.  dosiz prints its own
+// diagnostics on its stderr, so a harness that must tell the program's
+// stderr from dosiz's sets DOSIZ_STDERR_FILE=<path>; the guest's handle-2
+// writes then go to that file (created / truncated on first use).
+static int guest_stderr_fd() {
+  static int fd = -2;
+  if (fd == -2) {
+    fd = STDERR_FILENO;
+    if (const char *p = std::getenv("DOSIZ_STDERR_FILE")) {
+      if (*p) {
+        const int f = ::open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (f >= 0) fd = f;
+        else std::fprintf(stderr, "dosiz: DOSIZ_STDERR_FILE=%s: %s\n",
+                          p, std::strerror(errno));
+      }
+    }
+  }
+  return fd;
+}
+
 PhysPt dos_arg_addr(SegNames seg, uint32_t off16, uint32_t off32) {
   const bool pm32 = cpu.pmode && s_int_gate_bits32;
   return SegPhys(seg) + (pm32 ? off32 : off16);
@@ -4436,8 +4456,10 @@ Bitu dosiz_int21() {
     }
 
     case 0x09: {  // Write $-terminated string at DS:DX to stdout
-      const PhysPt base = SegPhys(ds);
-      for (uint16_t off = reg_dx;; ++off) {
+      // A 32-bit PM client (an LE image run natively, DJGPP) passes the
+      // full flat pointer in EDX; only RM / 16-bit PM use DX.
+      const PhysPt base = dos_arg_addr(ds, reg_dx, reg_edx);
+      for (uint32_t off = 0;; ++off) {
         const uint8_t c = mem_readb(base + off);
         if (c == '$') break;
         std::fputc(c, stdout);
@@ -4673,7 +4695,7 @@ Bitu dosiz_int21() {
       int  fd        = -1;
       bool text_mode = false;
       if      (reg_bx == 1) { fd = STDOUT_FILENO; }
-      else if (reg_bx == 2) { fd = STDERR_FILENO; }
+      else if (reg_bx == 2) { fd = guest_stderr_fd(); }
       else {
         auto it = s_handles.find(reg_bx);
         if (it == s_handles.end()) { return_error(0x06); break; }
@@ -6734,7 +6756,15 @@ bool load_exe_at(const std::string &path, uint16_t psp_seg, InitialRegs &out) {
           if (std::memcmp(stub + i, s, n) == 0) return true;
         return false;
       };
-      if (has("DOS/4G") || has("DOS/16M") || has("PMODE/W")) {
+      // PMODE/W is not in this list on purpose.  The native LE loader
+      // below runs a PMODE/W-stubbed LE image directly (flat selectors,
+      // DPMI host present), which is what the stub would set up anyway.
+      // Letting the stub run instead needs a raw-mode switch that dosiz
+      // does not emulate: the stub reads its LE header and then the guest
+      // stops without a further INT 21h and without any output.
+      // DOSIZ_PMODEW_STUB=1 restores the stub path for debugging.
+      const bool pmodew_stub = has("PMODE/W") && getenv("DOSIZ_PMODEW_STUB");
+      if (has("DOS/4G") || has("DOS/16M") || pmodew_stub) {
         if (!getenv("DOSIZ_BYPASS_EXTENDER")) extender_detected = true;
       }
     }
