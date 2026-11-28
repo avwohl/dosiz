@@ -8617,6 +8617,20 @@ int run_program(const dosiz::Config &cfg) {
     // control->StartUp(), now called directly.
     dosiz_startup();
 
+    // The machine stops for one of three reasons: the program called DOS
+    // exit (AH=4Ch, which sets shutdown_requested), a PM exception handler
+    // above (which sets s_exit_code and shutdown_requested), or the CPU
+    // stopped by itself. The last one is a triple fault (the emu88 core
+    // resets the CPU, which then runs the reset vector until it halts) or a
+    // HLT. No DOS program stops that way and still succeeded: report a
+    // failure, never the 0 that s_exit_code holds from the start.
+    if (!shutdown_requested) {
+      std::fprintf(stderr,
+          "dosiz: the CPU stopped without a DOS exit (triple fault or HLT); "
+          "the program did not finish -- exit code 1\n");
+      s_exit_code = 1;
+    }
+
     if (frame_dump) {
       int w = 0, h = 0;
       dosiz::video::frame_dims(&w, &h);
