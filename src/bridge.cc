@@ -4068,19 +4068,33 @@ Bitu dosiz_int80() {
 // through with CF cleared and registers untouched, matching the
 // "function not supported but didn't fault" shape DOS clients tend
 // to expect from a missing BIOS extension.
-// Advance the BIOS tick counter (0x40:0x6C). Registered as a TIMER tick on the
-// emu88 backend, which has no PIT to do it. Rolls over at midnight (0x1800B0
-// ticks/day) and sets the 24-hour-rollover flag at 0x40:0x70, matching the
-// real BIOS so INT 1Ah AH=00 reports the flag once per wrap.
+// Advance the BIOS tick counter (0x40:0x6C). The emu88 backend has no PIT, so
+// the counter is driven from the host's monotonic clock at the real PIT rate:
+// 1193182 / 65536 == 18.2065 ticks per second (one tick every 54.9255 ms), as
+// on a PC. It is NOT driven by the periodic tick handler's own rate: that
+// handler runs once per 16384 guest instructions, which made the BIOS clock run
+// about 50 times too fast (a guest saw an hour pass in a minute). Rolls over at
+// midnight (0x1800B0 ticks/day) and sets the 24-hour-rollover flag at 0x40:0x70,
+// matching the real BIOS so INT 1Ah AH=00 reports the flag once per wrap.
+// Called from the tick handler and from every INT 1Ah, so a guest that reads
+// the clock sees the current count, not the count of the last handler run.
 void dosiz_bios_timer_tick(void) {
-  uint32_t t = mem_readd(0x46Cu) + 1;
-  if (t >= 0x1800B0u) { t = 0; mem_writeb(0x470u, 1); }
-  mem_writed(0x46Cu, t);
+  using clk = std::chrono::steady_clock;
+  static const clk::time_point start = clk::now();
+  static uint64_t applied = 0;
+  const double secs = std::chrono::duration<double>(clk::now() - start).count();
+  const uint64_t due = static_cast<uint64_t>(secs * (1193182.0 / 65536.0));
+  if (due <= applied) return;
+  uint64_t t = static_cast<uint64_t>(mem_readd(0x46Cu)) + (due - applied);
+  applied = due;
+  while (t >= 0x1800B0u) { t -= 0x1800B0u; mem_writeb(0x470u, 1); }
+  mem_writed(0x46Cu, static_cast<uint32_t>(t));
 }
 
 Bitu dosiz_int1a() {
   const uint8_t ah = (reg_eax >> 8) & 0xFF;
   if (ah == 0x00) {
+    dosiz_bios_timer_tick();
     // Dosbox's real-mode INT1A_Handler in src/ints/bios.cpp: read
     // BIOS_TIMER (linear 0x46c), split into CX:DX, copy
     // BIOS_24_HOURS_FLAG (0x470) into AL, then clear the flag.
@@ -4277,17 +4291,12 @@ extern "C" void dosiz_screenshot_tick(void) {
 
 extern "C" void dosiz_pktdrv_tick(void) {
   dosiz_pktdrv_rx_drain();
-  // Advance BIOS_TIMER every emulator tick (~1000Hz, vs the standard
-  // 18.2Hz).  IRQ0's INT8_Handler doesn't reach the guest in PM (PIC
-  // base-vector remap, no PM IDT gate for the remapped vector), so
-  // without this MP's bios_ticks() busy-waits never see BIOS_TIMER
-  // advance and hang.  Running it faster than the standard rate means
-  // guest sleep_ms returns more eagerly; that's a "fast clock" but
-  // works fine for sleep_ms / DHCP timing -- and avoids a separate
-  // "PM exception during long busy-wait" issue that the 18.2Hz rate
-  // triggers (root cause not yet known; possibly a dosbox-emulator
-  // internal sanity check).
-  mem_writed(0x46Cu, mem_readd(0x46Cu) + 1);
+  // The BIOS tick counter (0x40:0x6C) is NOT advanced here: dosiz_bios_timer_tick
+  // advances it from the host clock at the real 18.2065 Hz rate. This handler
+  // used to add one tick per call as well (once per 16384 guest instructions),
+  // so the BIOS clock of a guest ran about 50 times too fast and INT 1Ah time
+  // differences did not match real time (a Boost.Test run with a timeout saw
+  // its time limit pass within a second).
 }
 
 // Shared RX-delivery lambda installed into slirp's get_packet_callback.
