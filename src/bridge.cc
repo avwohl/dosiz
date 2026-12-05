@@ -5340,7 +5340,11 @@ Bitu dosiz_int21() {
       // generated scanner.
       int host_fd;
       bool text_mode = false;
-      if (reg_bx <= 4) {
+      if (reg_bx == 2) {
+        // The guest's stderr is guest_stderr_fd(), which is a file when
+        // DOSIZ_STDERR_FILE is set, not dosiz's own host fd 2.
+        host_fd = guest_stderr_fd();
+      } else if (reg_bx <= 4) {
         host_fd = static_cast<int>(reg_bx);
       } else {
         auto it = s_handles.find(reg_bx);
@@ -5365,7 +5369,9 @@ Bitu dosiz_int21() {
       // new host fd.
       int src_fd;
       bool src_text = false;
-      if (reg_bx <= 4) {
+      if (reg_bx == 2) {
+        src_fd = guest_stderr_fd();
+      } else if (reg_bx <= 4) {
         src_fd = static_cast<int>(reg_bx);
       } else {
         auto it = s_handles.find(reg_bx);
@@ -5375,8 +5381,12 @@ Bitu dosiz_int21() {
       }
       if (reg_cx <= 4) {
         // Force target onto the real std-handle fd.  After this,
-        // AH=40 writes to BX=CX (e.g. 1) hit src_fd's host file.
-        if (::dup2(src_fd, static_cast<int>(reg_cx)) < 0) {
+        // AH=40 writes to BX=CX (e.g. 1) hit src_fd's host file.  The
+        // guest's handle 2 writes to guest_stderr_fd() (AH=40), so that
+        // is the descriptor to redirect (googletest CaptureStderr).
+        const int dst_fd = (reg_cx == 2) ? guest_stderr_fd()
+                                         : static_cast<int>(reg_cx);
+        if (::dup2(src_fd, dst_fd) < 0) {
           return_error(0x04); break;
         }
       } else {
